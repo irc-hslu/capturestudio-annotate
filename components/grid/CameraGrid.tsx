@@ -32,6 +32,8 @@ export function CameraGrid({
     activeT?: number;
 }) {
     const sortedOffsets = [...offsets].sort((a, b) => a - b);
+    // A camera with far fewer frames than the longest one (e.g. 2 vs thousands) is likely broken: flag it, keep it.
+    const longest = Math.max(0, ...cams.map((c) => camMaxIndex(c) + 1));
 
     return (
         <div className="w-full">
@@ -51,6 +53,8 @@ export function CameraGrid({
                                     camIdx={cam.idx}
                                     t={t}
                                     active={active}
+                                    shortOf={hi + 1 < 0.1 * longest ? longest : undefined}
+                                    numFrames={hi + 1}
                                     onClick={() => onOpen(cam.idx, t)}
                                 />
                             );

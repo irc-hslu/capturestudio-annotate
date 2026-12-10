@@ -3,10 +3,12 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { useSession } from "@/store/useSession";
 
 export function Header({ right, leftControl }: { right?: ReactNode; leftControl?: ReactNode }) {
     const router = useRouter();
     const pathname = usePathname();
+    const sessionPath = useSession((s) => s.sessionPath);
     const current = pathname?.startsWith("/annotate") ? "annotate" : "home";
     return (
         <div className="border-b bg-background">
@@ -20,7 +22,8 @@ export function Header({ right, leftControl }: { right?: ReactNode; leftControl?
                     <Tabs
                         value={current}
                         onValueChange={(v) => {
-                            router.push(v === "annotate" ? "/annotate" : "/");
+                            if (v !== "annotate") router.push("/");
+                            else router.push(sessionPath ? `/annotate?session=${encodeURIComponent(sessionPath)}` : "/annotate");
                         }}
                     >
                         <TabsList>
