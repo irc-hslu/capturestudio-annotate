@@ -44,9 +44,13 @@ export async function POST(req: NextRequest) {
         }),
     });
 
-    const data = await resp.json();
+    const data = await resp.json().catch(() => null);
     if (!resp.ok) {
-        return NextResponse.json({ error: data?.detail ?? data?.error ?? 'Detect failed' }, { status: 500 });
+        const status = resp.status >= 500 ? 502 : resp.status;
+        return NextResponse.json({ error: (typeof data?.detail === 'string' ? data.detail : data?.error) ?? `Detect failed (${resp.status})` }, { status });
+    }
+    if (!data) {
+        return NextResponse.json({ error: 'Invalid response from backend' }, { status: 502 });
     }
     return NextResponse.json(data);
 }
