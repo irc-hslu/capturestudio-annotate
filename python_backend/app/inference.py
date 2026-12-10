@@ -208,7 +208,7 @@ class Sam3Wrapper:
                 wwp = max(1.0, (x2p - x1p)) / float(W)
                 hhp = max(1.0, (y2p - y1p)) / float(H)
                 norm_point_boxes.append((float(cxp), float(cyp), float(wwp), float(hhp)))
-                norm_point_labels.append(bool(1 - lab))
+                norm_point_labels.append(bool(lab))
 
         for det in detections:
             x1, y1, x2, y2 = map(float, det["bbox"])
