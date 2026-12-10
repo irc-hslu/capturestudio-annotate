@@ -97,6 +97,14 @@ export default function AnnotatePage() {
                 setReady(true);
                 setLoading(false);
                 toast.success("Session loaded.");
+
+                // Detections on frames that no time step shows stay on disk but cannot be displayed.
+                const orphans = loadedCams
+                    .filter((c: any) => Number(c?.offTimelineDetections) > 0)
+                    .map((c: any) => `cam${String(c.idx).padStart(2, "0")}: ${c.offTimelineDetections}`);
+                if (orphans.length) {
+                    toast.warning(`Saved detections on frames outside the timeline (not shown): ${orphans.join(", ")}`);
+                }
             } catch (e: any) {
                 if (controller.signal.aborted) return;
                 resetSession();

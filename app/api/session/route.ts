@@ -17,21 +17,31 @@ type CamSummary = {
     recordedFrames: number;
     detectionsFile: string | null;
     annotatedT: number[];
+    offTimelineDetections: number;
 };
 
 /**
  * Synchronized time steps of a camera that already carry work: the step of every stored
- * detection (its frame_idx is camera-local) and of every frame with a saved mask (mask/<stem>.jpg).
+ * detection (its frame_idx is camera-local) and of every frame with a saved mask (mask/<stem>.jpg),
+ * plus how many stored detections sit on frames that no time step shows (kept on disk, but not displayed).
  */
-async function annotatedFrameIdxs(camDir: string, camIdx: number, tl: Timeline, detectionsFile: string | null): Promise<number[]> {
+async function annotatedFrameIdxs(
+    camDir: string,
+    camIdx: number,
+    tl: Timeline,
+    detectionsFile: string | null
+): Promise<{ steps: number[]; offTimeline: number }> {
     const out = new Set<number>();
+    let offTimeline = 0;
     if (detectionsFile) {
         try {
             const arr = JSON.parse(await fs.readFile(detectionsFile, "utf-8"));
             if (Array.isArray(arr)) {
                 for (const it of arr) {
                     const v = it?.frame_idx;
-                    out.add(stepOfLocal(tl, camIdx, typeof v === "number" ? Math.floor(v) : 0));
+                    const t = stepOfLocal(tl, camIdx, typeof v === "number" ? Math.floor(v) : 0);
+                    if (t < 0) offTimeline++;
+                    else out.add(t);
                 }
             }
         } catch {
@@ -52,7 +62,7 @@ async function annotatedFrameIdxs(camDir: string, camIdx: number, tl: Timeline, 
     } catch {
         // no mask dir yet
     }
-    return [...out].filter((t) => t >= 0 && t < tl.numSteps).sort((a, b) => a - b);
+    return { steps: [...out].filter((t) => t >= 0 && t < tl.numSteps).sort((a, b) => a - b), offTimeline };
 }
 
 export async function POST(req: NextRequest) {
@@ -94,6 +104,7 @@ async function openSession(req: NextRequest) {
                 ? path.join(orbbecDir, camName, "mask", `detections-${firstStem}.json`)
                 : null;
 
+        const annotated = await annotatedFrameIdxs(path.join(orbbecDir, camName), idx, tl, detectionsFile);
         cams.push({
             idx,
             colorDir,
@@ -103,7 +114,8 @@ async function openSession(req: NextRequest) {
             numFrames: tl.numSteps,
             recordedFrames: jpgs.length,
             detectionsFile,
-            annotatedT: await annotatedFrameIdxs(path.join(orbbecDir, camName), idx, tl, detectionsFile),
+            annotatedT: annotated.steps,
+            offTimelineDetections: annotated.offTimeline,
         });
     }
 
