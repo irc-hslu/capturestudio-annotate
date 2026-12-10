@@ -130,7 +130,7 @@ Alternatively, you can start the frontend and backend separately.
    ```bash
    cd python_backend
    source .venv/bin/activate
-   uvicorn app:app --host 127.0.0.1 --port 8060
+   TORCH_HOME=/path/to/torch_home uvicorn app.main:app --host 127.0.0.1 --port 8060
    ```
 
 Open `http://localhost:3000/` in your browser.
@@ -143,7 +143,7 @@ pnpm build
 pnpm start
 
 # Backend
-uvicorn app:app --host 0.0.0.0 --port 8060
+TORCH_HOME=/path/to/torch_home uvicorn app.main:app --host 0.0.0.0 --port 8060
 ```
 
 ## Usage
