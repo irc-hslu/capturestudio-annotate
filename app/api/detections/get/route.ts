@@ -56,8 +56,6 @@ export async function GET(req: NextRequest) {
             if (!Array.isArray(arr)) arr = [];
         } catch {
             arr = [];
-            await fs.mkdir(path.dirname(fp), { recursive: true });
-            await fs.writeFile(fp, "[]", "utf-8");
         }
 
         // Normalize/round on readout

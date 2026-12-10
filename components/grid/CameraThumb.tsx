@@ -23,7 +23,7 @@ export function CameraThumb({
         let alive = true;
         let objUrl: string | null = null;
 
-        const u = `/api/image?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${camIdx}&t=${t}`;
+        const u = `/api/image?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${camIdx}&t=${t}&w=320`;
         fetch(u)
             .then((r) => (r.ok ? r.blob() : Promise.reject()))
             .then((b) => {

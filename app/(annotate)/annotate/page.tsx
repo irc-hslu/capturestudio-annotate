@@ -64,37 +64,46 @@ export default function AnnotatePage() {
         setLoading(true);
         const controller = new AbortController();
         (async () => {
-            const res = await fetch("/api/session", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({sessionPath: initialSession}),
-                signal: controller.signal,
-            });
-            const data: SessionOpenResp & { error?: string } = await res.json();
-            if (!res.ok) {
+            try {
+                const res = await fetch("/api/session", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({sessionPath: initialSession}),
+                    signal: controller.signal,
+                });
+                const data: SessionOpenResp & { error?: string } = await res.json();
+                if (!res.ok) {
+                    resetSession();
+                    setReady(false);
+                    toast.error(data?.error ?? "Failed to open session");
+                    setLoading(false);
+                    return;
+                }
+                const loadedCams = Array.isArray(data.cams) ? data.cams : [];
+                setSessionPath(initialSession);
+                setCams(loadedCams);
+                setTIndex(0);
+                setSelectedCamIdx(null);
+
+                // The timeline spans the longest camera; shorter cameras clamp to their last frame.
+                const camNumFrames = loadedCams.map((c: any) => Number(c?.numFrames ?? 0));
+                const inferredMaxFrames = camNumFrames.length ? Math.max(...camNumFrames) : 0;
+                setMaxFrames(Math.max(0, Number(data.maxFrames ?? inferredMaxFrames ?? 0)));
+
+                // Restore every time step that already has detections or masks on disk, plus t=0.
+                const annotated = loadedCams.flatMap((c: any) => (Array.isArray(c?.annotatedT) ? c.annotatedT : []));
+                setOffsets(Array.from(new Set<number>([0, ...annotated])).sort((a, b) => a - b));
+
+                setReady(true);
+                setLoading(false);
+                toast.success("Session loaded.");
+            } catch (e: any) {
+                if (controller.signal.aborted) return;
                 resetSession();
                 setReady(false);
-                toast.error(data?.error ?? "Failed to open session");
                 setLoading(false);
-                return;
+                toast.error(String(e?.message ?? e));
             }
-            setSessionPath(initialSession);
-            setCams(Array.isArray(data.cams) ? data.cams : []);
-            setTIndex(0);
-            setSelectedCamIdx(null);
-
-            const camNumFrames = (Array.isArray(data.cams) ? data.cams : [])
-                .map((c: any) => Number(c?.numFrames ?? 0))
-                .filter((n: number) => n > 0);
-            const inferredMaxFrames = camNumFrames.length ? Math.min(...camNumFrames) : 0;
-            setMaxFrames(Math.max(0, Number(data.maxFrames ?? inferredMaxFrames ?? 0)));
-
-            // reset time steps to [0] on session load
-            setOffsets([0]);
-
-            setReady(true);
-            setLoading(false);
-            toast.success("Session loaded.");
         })();
         return () => controller.abort();
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -130,7 +139,7 @@ export default function AnnotatePage() {
                         </Button>
                     </div>
 
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-hidden overflow-y-auto max-h-[40vh]">
                         <CameraGrid
                             sessionPath={sessionPath}
                             cams={cams}

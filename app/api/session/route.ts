@@ -13,6 +13,7 @@ type CamSummary = {
     firstStem: string | null;
     numFrames: number;
     detectionsFile: string | null;
+    annotatedT: number[];
 };
 
 async function listSortedJpgs(dir: string): Promise<string[]> {
@@ -22,8 +23,52 @@ async function listSortedJpgs(dir: string): Promise<string[]> {
         .sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Frame indices of a camera that already carry work: the frame_idx of every stored
+ * detection and every frame with a saved mask (mask/<stem>.jpg).
+ */
+async function annotatedFrameIdxs(camDir: string, jpgs: string[], detectionsFile: string | null): Promise<number[]> {
+    const out = new Set<number>();
+    if (detectionsFile) {
+        try {
+            const arr = JSON.parse(await fs.readFile(detectionsFile, "utf-8"));
+            if (Array.isArray(arr)) {
+                for (const it of arr) {
+                    const v = it?.frame_idx;
+                    out.add(typeof v === "number" ? Math.floor(v) : 0);
+                }
+            }
+        } catch {
+            // no detections yet
+        }
+    }
+    try {
+        const masks = new Set(
+            (await fs.readdir(path.join(camDir, "mask")))
+                .filter((f) => f.toLowerCase().endsWith(".jpg"))
+                .map((f) => f.replace(/\.[^.]+$/, ""))
+        );
+        if (masks.size) {
+            jpgs.forEach((f, i) => {
+                if (masks.has(f.replace(/\.[^.]+$/, ""))) out.add(i);
+            });
+        }
+    } catch {
+        // no mask dir yet
+    }
+    return [...out].filter((t) => t >= 0 && t < jpgs.length).sort((a, b) => a - b);
+}
+
 export async function POST(req: NextRequest) {
-    console.log("[/api/session] POST");
+    try {
+        return await openSession(req);
+    } catch (e: any) {
+        const status = e?.code === "ENOENT" || e?.code === "ENOTDIR" ? 404 : 500;
+        return NextResponse.json({ error: String(e?.message ?? e) }, { status });
+    }
+}
+
+async function openSession(req: NextRequest) {
     const body = await req.json();
     const sessionPath: string | undefined = body?.sessionPath;
 
@@ -63,6 +108,7 @@ export async function POST(req: NextRequest) {
             firstStem,
             numFrames: jpgs.length,
             detectionsFile,
+            annotatedT: await annotatedFrameIdxs(path.join(orbbecDir, camName), jpgs, detectionsFile),
         });
     }
 

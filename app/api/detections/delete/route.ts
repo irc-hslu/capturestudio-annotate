@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
+import { withFileLock, writeFileAtomic } from "@/lib/io/atomic";
 
 function detectionsPath(sessionPath: string, camIdx: number, stem: string) {
     const cam = String(camIdx).padStart(2, "0");
@@ -25,20 +26,25 @@ export async function POST(req: NextRequest) {
 
     const fp = detectionsPath(sessionPath, camIdx, stem);
 
-    let arr: any[] = [];
-    try {
-        const buf = await fs.readFile(fp, "utf-8");
-        arr = JSON.parse(buf);
-        if (!Array.isArray(arr)) arr = [];
-    } catch {
-        arr = [];
-    }
+    const arr = await withFileLock(fp, async () => {
+        let arr: any[] = [];
+        try {
+            const buf = await fs.readFile(fp, "utf-8");
+            arr = JSON.parse(buf);
+            if (!Array.isArray(arr)) arr = [];
+        } catch (e: any) {
+            // Only a missing file starts empty; an unreadable one must not be overwritten.
+            if (e?.code !== "ENOENT") throw e;
+            arr = [];
+        }
 
-    if (index >= 0 && index < arr.length) {
-        arr.splice(index, 1);
-    }
+        if (index >= 0 && index < arr.length) {
+            arr.splice(index, 1);
+        }
 
-    await fs.mkdir(path.dirname(fp), { recursive: true });
-    await fs.writeFile(fp, JSON.stringify(arr, null, 2), "utf-8");
+        await fs.mkdir(path.dirname(fp), { recursive: true });
+        await writeFileAtomic(fp, JSON.stringify(arr, null, 2));
+        return arr;
+    });
     return NextResponse.json({ detections: arr });
 }

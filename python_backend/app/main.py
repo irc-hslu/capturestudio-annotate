@@ -1,6 +1,7 @@
 import base64
 import io
 import os
+import threading
 from typing import Any
 
 import cv2
@@ -30,6 +31,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Sync endpoints run in a thread pool; the model keeps per-call state, so serialize access.
+_sam_lock = threading.Lock()
 _sam = Sam3Wrapper(default_classes=('person', 'guitar', 'guitar strap', 'guitar band', 'drums', 'piano', 'microphone head', 'recording microphone dust cover'))
 
 
@@ -53,14 +56,16 @@ def detect(req: DetectRequest) -> DetectResponse:
 
     h, w = int(bgr.shape[0]), int(bgr.shape[1])
 
-    dets = _sam.detect(
-        bgr,
-        min_confidence=req.min_confidence,
-        class_names=req.class_names if hasattr(req, "class_names") else None,
-    )
+    with _sam_lock:
+        try:
+            dets = _sam.detect(
+                bgr,
+                min_confidence=req.min_confidence,
+                class_names=req.class_names if hasattr(req, "class_names") else None,
+            )
+        finally:
+            _sam.reset()
     items = [DetectionItem(**d) for d in dets]
-
-    _sam.reset()
     return DetectResponse(width=w, height=h, detections=items)
 
 
@@ -97,14 +102,16 @@ def segment(req: SegmentRequest) -> SegmentResponse:
         ]
 
     # Run segmentation with optional detections & points
-    mask_u8 = _sam.segment(
-        bgr,
-        detections=dets_override,
-        points=pts,
-        point_labels=labs,
-    )
-
-    _sam.reset()
+    with _sam_lock:
+        try:
+            mask_u8 = _sam.segment(
+                bgr,
+                detections=dets_override,
+                points=pts,
+                point_labels=labs,
+            )
+        finally:
+            _sam.reset()
 
     # Encode to PNG base64
     mask_u8 = (mask_u8 > 0).astype(np.uint8) * 255
