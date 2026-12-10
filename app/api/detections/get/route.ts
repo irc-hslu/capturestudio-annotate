@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
+import { detectionsAtSteps, sessionTimeline } from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -58,8 +59,9 @@ export async function GET(req: NextRequest) {
             arr = [];
         }
 
-        // Normalize/round on readout
-        const detections = arr.map(normalizeItem);
+        // Normalize/round on readout; frame_idx is stored camera-local and served as the synchronized
+        // time step (-1 when that frame is on no step).
+        const detections = detectionsAtSteps(await sessionTimeline(sessionPath), camIdx, arr.map(normalizeItem));
         return NextResponse.json({ detections });
     } catch (e: any) {
         return NextResponse.json({ error: String(e?.message ?? e) }, { status: 500 });

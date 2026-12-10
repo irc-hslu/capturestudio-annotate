@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
 import { withFileLock, writeFileAtomic } from "@/lib/io/atomic";
+import { detectionsAtSteps, localOfStep, sessionTimeline } from "@/lib/fs/timeline";
 
 type Rotation = "NONE" | "90_CLOCKWISE" | "90_COUNTERCLOCKWISE" | "180";
 
@@ -48,6 +49,15 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "item.class_name is required" }, { status: 400 });
     }
 
+    // frameIdx is the synchronized time step; it is stored as the camera-local frame index.
+    let localIdx: number | undefined;
+    if (typeof frameIdx === "number") {
+        localIdx = localOfStep(await sessionTimeline(sessionPath), camIdx, frameIdx);
+        if (localIdx < 0) {
+            return NextResponse.json({ error: "This camera has no frame at this time step" }, { status: 409 });
+        }
+    }
+
     const fp = detectionsPath(sessionPath, camIdx, stem);
     await ensureDirForFile(fp);
     const arr = await withFileLock(fp, async () => {
@@ -69,7 +79,7 @@ export async function POST(req: NextRequest) {
             class_id: item.class_id ?? 0,
         };
 
-        if (typeof frameIdx === "number") out.frame_idx = Math.floor(frameIdx);
+        if (localIdx != null) out.frame_idx = localIdx;
 
         if (item.bbox && Array.isArray(item.bbox)) {
             out[rotatedKey("bbox", rotation)] = roundXYXY(item.bbox);
@@ -91,5 +101,5 @@ export async function POST(req: NextRequest) {
         await writeFileAtomic(fp, JSON.stringify(arr, null, 2));
         return arr;
     });
-    return NextResponse.json({ detections: arr });
+    return NextResponse.json({ detections: detectionsAtSteps(await sessionTimeline(sessionPath), camIdx, arr) });
 }

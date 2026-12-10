@@ -1,7 +1,7 @@
 import {NextRequest, NextResponse} from "next/server";
 import path from "path";
 import {promises as fs} from "fs";
-import {listCamFrames} from "@/lib/fs/session";
+import {sessionTimeline, stemAt} from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -18,10 +18,8 @@ export async function GET(req: NextRequest) {
         const tStr = searchParams.get("t");
 
         if (sessionPath && camIdx && !stem && tStr != null) {
-            // Resolve the frame stem from its index, as /api/image does.
-            const frames = await listCamFrames(sessionPath, parseInt(camIdx, 10));
-            const t = parseInt(tStr, 10);
-            stem = frames.length && t >= 0 ? frames[Math.min(t, frames.length - 1)].stem : null;
+            // Resolve the frame stem from its synchronized time step, as /api/image does.
+            stem = stemAt(await sessionTimeline(sessionPath), parseInt(camIdx, 10), parseInt(tStr, 10));
         }
 
         if (!sessionPath || !camIdx || !stem) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
+import { listJpgsSorted } from "@/lib/fs/session";
 
 export const runtime = "nodejs";
 
@@ -10,14 +11,8 @@ async function ensureDir(p: string) {
 
 async function getFirstStem(sessionPath: string, camIdx: number) {
     const colorDir = path.join(sessionPath, "orbbec", `cam${String(camIdx).padStart(2, "0")}`, "color");
-    try {
-        const files = (await fs.readdir(colorDir))
-            .filter(f => f.toLowerCase().endsWith(".jpg"))
-            .sort((a, b) => a.localeCompare(b));
-        return files.length ? files[0].replace(/\.[^.]+$/, "") : null;
-    } catch {
-        return null;
-    }
+    const files = await listJpgsSorted(colorDir);
+    return files.length ? files[0].replace(/\.[^.]+$/, "") : null;
 }
 
 export async function POST(req: NextRequest) {

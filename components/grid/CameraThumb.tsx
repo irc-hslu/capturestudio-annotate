@@ -18,10 +18,12 @@ export function CameraThumb({
     active?: boolean;
 }) {
     const [url, setUrl] = useState<string | null>(null);
+    const [missing, setMissing] = useState(false);
 
     useEffect(() => {
         let alive = true;
         let objUrl: string | null = null;
+        setMissing(false);
 
         const u = `/api/image?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${camIdx}&t=${t}&w=320`;
         fetch(u)
@@ -32,6 +34,8 @@ export function CameraThumb({
                 setUrl(objUrl);
             })
             .catch(() => {
+                // No frame of this camera at this time step.
+                if (alive) setMissing(true);
             });
 
         return () => {
@@ -53,7 +57,7 @@ export function CameraThumb({
                 <Image src={url} alt="" fill className="object-cover"/>
             ) : (
                 <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
-                    Loading…
+                    {missing ? "No frame" : "Loading…"}
                 </div>
             )}
             <div className="absolute bottom-0 left-0 right-0 bg-black/40 text-white text-[10px] px-1 py-0.5">

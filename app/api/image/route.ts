@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
 import sharp from "sharp";
+import { sessionTimeline, stemAt } from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,7 @@ export const runtime = "nodejs";
  * Returns the raw image bytes (no rotation).
  * The UI is responsible for visually rotating images.
  * With `w`, returns a JPEG downscaled to that width (for grid thumbnails).
+ * `t` is a synchronized time step; 404 when the camera has no frame at that moment.
  */
 export async function GET(req: NextRequest) {
     try {
@@ -24,16 +26,12 @@ export async function GET(req: NextRequest) {
         const cam = String(parseInt(camIdx, 10)).padStart(2, "0");
         const colorDir = path.join(sessionPath, "orbbec", `cam${cam}`, "color");
 
-        const files = (await fs.readdir(colorDir))
-            .filter((f) => f.toLowerCase().endsWith(".jpg"))
-            .sort((a, b) => a.localeCompare(b));
-
-        if (!files.length) {
-            return NextResponse.json({ error: "No images found" }, { status: 404 });
+        const stem = stemAt(await sessionTimeline(sessionPath), parseInt(camIdx, 10), parseInt(tStr, 10));
+        if (stem == null) {
+            return NextResponse.json({ error: "No frame at this time step" }, { status: 404 });
         }
 
-        const t = Math.min(Math.max(0, parseInt(tStr, 10)), Math.max(0, files.length - 1));
-        const filePath = path.join(colorDir, files[t]);
+        const filePath = path.join(colorDir, `${stem}.jpg`);
         const w = parseInt(searchParams.get("w") ?? "", 10);
         const buf = w > 0
             ? await sharp(filePath).resize({ width: w, withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()

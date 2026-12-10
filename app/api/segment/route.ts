@@ -2,6 +2,8 @@ import {NextRequest, NextResponse} from "next/server";
 import path from "path";
 import {promises as fs} from "fs";
 import sharp from "sharp";
+import {listJpgsSorted} from "@/lib/fs/session";
+import {localOfStep, sessionTimeline, stemAt} from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -14,11 +16,6 @@ const BACKEND_URL =
 
 function pad2(n: number) {
     return String(n).padStart(2, "0");
-}
-
-async function listJpgsSorted(dir: string) {
-    const files = await fs.readdir(dir);
-    return files.filter((f) => f.toLowerCase().endsWith(".jpg")).sort((a, b) => a.localeCompare(b));
 }
 
 function rotatedKey(base: "bbox" | "points", rotation: Rotation) {
@@ -65,10 +62,12 @@ export async function POST(req: NextRequest) {
         const jpgs = await listJpgsSorted(colorDir);
         if (!jpgs.length) return NextResponse.json({error: "No images"}, {status: 404});
 
-        const idx = Math.min(Math.max(0, parseInt(String(t), 10)), Math.max(0, jpgs.length - 1));
-        const filename = jpgs[idx];
-        const stem = filename.replace(/\.[^.]+$/, "");
-        const image_path = path.join(colorDir, filename);
+        // t is a synchronized time step; stored detections carry the camera-local frame index.
+        const tl = await sessionTimeline(sessionPath);
+        const stem = stemAt(tl, parseInt(camIdx, 10), parseInt(String(t), 10));
+        if (stem == null) return NextResponse.json({error: "No frame at this time step"}, {status: 404});
+        const idx = localOfStep(tl, parseInt(camIdx, 10), parseInt(String(t), 10));
+        const image_path = path.join(colorDir, `${stem}.jpg`);
 
         const firstStem = jpgs[0].replace(/\.[^.]+$/, "");
         const detectionsPath = path.join(sessionPath, "orbbec", `cam${cam}`, "mask", `detections-${firstStem}.json`);
