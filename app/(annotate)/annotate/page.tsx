@@ -17,7 +17,6 @@ import {Card} from "@/components/ui/card";
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import type {CamInfo} from "@/types/session";
 import {TimestampStrip} from "@/components/timeline/TimestampStrip";
-import {Slider} from "@/components/ui/slider";
 
 type SessionOpenResp = {
     cams: CamInfo[];
@@ -30,12 +29,13 @@ function clampInt(n: number, lo: number, hi: number) {
 
 export default function AnnotatePage() {
     const search = useSearchParams();
-    const initialSession = search.get("session") ?? process.env.NEXT_PUBLIC_SESSION_PATH ?? "";
+    // Fall back to the session already open in this tab, so navigating to /annotate without the query keeps it.
+    const initialSession =
+        search.get("session") || useSession.getState().sessionPath || process.env.NEXT_PUBLIC_SESSION_PATH || "";
 
     const [loading, setLoading] = useState(false);
     const [ready, setReady] = useState(false);
-    const [addDialogOpen, setAddDialogOpen] = useState(false);
-    const [pendingOffset, setPendingOffset] = useState(0);
+    const [pendingRemove, setPendingRemove] = useState<number | null>(null);
 
     const {
         sessionPath,
@@ -124,20 +124,20 @@ export default function AnnotatePage() {
             }
             footer={
                 <div className="w-full px-4 py-3">
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="text-base font-semibold">Timeline</div>
-
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setPendingOffset(Math.min(Math.max(0, offsets[offsets.length - 1] ?? 0), Math.max(0, maxFrames - 1)));
-                                setAddDialogOpen(true);
-                            }}
-                            disabled={maxFrames <= 0}
-                        >
-                            Add time step
-                        </Button>
-                    </div>
+                    <TimestampStrip
+                        offsets={offsets}
+                        selectedOffset={tIndex}
+                        onSelect={(off) => {
+                            // Shorter cameras clamp to their last frame, as in the grid.
+                            const n = Number((currentCam as any)?.numFrames ?? 0);
+                            setTIndex(n > 0 ? clampInt(off, 0, n - 1) : off);
+                        }}
+                        onAdd={(off) => setOffsets(Array.from(new Set([...offsets, off])).sort((a, b) => a - b))}
+                        onRemove={(off) => {
+                            if (offsets.length > 1) setPendingRemove(off);
+                        }}
+                        maxOffset={Math.max(0, maxFrames - 1)}
+                    />
 
                     <div className="overflow-x-hidden overflow-y-auto max-h-[40vh]">
                         <CameraGrid
@@ -153,38 +153,26 @@ export default function AnnotatePage() {
                         />
                     </div>
 
-                    <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+                    <Dialog open={pendingRemove != null} onOpenChange={(o) => !o && setPendingRemove(null)}>
                         <DialogContent className="max-w-md">
                             <DialogHeader>
-                                <DialogTitle>Select time step</DialogTitle>
+                                <DialogTitle>Remove t={pendingRemove} from the timeline?</DialogTitle>
                             </DialogHeader>
-
-                            <div className="py-4">
-                                <div className="flex items-center justify-between mb-2 text-sm text-muted-foreground">
-                                    <span>0</span>
-                                    <span className="font-medium text-foreground">t={pendingOffset}</span>
-                                    <span>{Math.max(0, maxFrames - 1)}</span>
-                                </div>
-
-                                <Slider
-                                    min={0}
-                                    max={Math.max(0, maxFrames - 1)}
-                                    step={1}
-                                    value={[pendingOffset]}
-                                    onValueChange={(v) => setPendingOffset(Math.max(0, Math.floor(v[0] ?? 0)))}
-                                />
+                            <div className="py-2 text-sm text-muted-foreground">
+                                Only the time step is removed from the strip. Annotations at this time step stay on disk,
+                                and an annotated time step comes back when the session is reopened.
                             </div>
-
                             <DialogFooter>
+                                <Button variant="outline" onClick={() => setPendingRemove(null)}>
+                                    Cancel
+                                </Button>
                                 <Button
                                     onClick={() => {
-                                        const val = Math.max(0, Math.min(pendingOffset, Math.max(0, maxFrames - 1)));
-                                        const next = Array.from(new Set([...offsets, val])).sort((a, b) => a - b);
-                                        setOffsets(next);
-                                        setAddDialogOpen(false);
+                                        setOffsets(offsets.filter((o) => o !== pendingRemove));
+                                        setPendingRemove(null);
                                     }}
                                 >
-                                    Add
+                                    Remove
                                 </Button>
                             </DialogFooter>
                         </DialogContent>

@@ -10,12 +10,16 @@ export function CameraThumb({
                                 t,
                                 onClick,
                                 active = false,
+                                numFrames,
+                                shortOf,
                             }: {
     sessionPath: string;
     camIdx: number;
     t: number;
     onClick: () => void;
     active?: boolean;
+    numFrames?: number;
+    shortOf?: number;
 }) {
     const [url, setUrl] = useState<string | null>(null);
 
@@ -54,6 +58,14 @@ export function CameraThumb({
             ) : (
                 <div className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">
                     Loading…
+                </div>
+            )}
+            {shortOf != null && (
+                <div
+                    className="absolute top-1 right-1 rounded bg-amber-500 text-white text-[10px] font-medium px-1"
+                    title={`Only ${numFrames} frame(s), the longest camera has ${shortOf}: this camera may be broken`}
+                >
+                    {numFrames} frames
                 </div>
             )}
             <div className="absolute bottom-0 left-0 right-0 bg-black/40 text-white text-[10px] px-1 py-0.5">
