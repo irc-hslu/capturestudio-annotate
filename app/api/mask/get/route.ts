@@ -1,6 +1,7 @@
 import {NextRequest, NextResponse} from "next/server";
 import path from "path";
 import {promises as fs} from "fs";
+import {sessionTimeline, stemAt} from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -13,10 +14,16 @@ export async function GET(req: NextRequest) {
         const {searchParams} = new URL(req.url);
         const sessionPath = searchParams.get("sessionPath");
         const camIdx = searchParams.get("camIdx");
-        const stem = searchParams.get("stem");
+        let stem = searchParams.get("stem");
+        const tStr = searchParams.get("t");
+
+        if (sessionPath && camIdx && !stem && tStr != null) {
+            // Resolve the frame stem from its synchronized time step, as /api/image does.
+            stem = stemAt(await sessionTimeline(sessionPath), parseInt(camIdx, 10), parseInt(tStr, 10));
+        }
 
         if (!sessionPath || !camIdx || !stem) {
-            return NextResponse.json({error: "sessionPath, camIdx, stem required"}, {status: 400});
+            return NextResponse.json({error: "sessionPath, camIdx and stem or t required"}, {status: 400});
         }
 
         const cam = pad2(parseInt(camIdx, 10));

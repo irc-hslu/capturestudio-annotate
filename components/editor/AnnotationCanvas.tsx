@@ -270,7 +270,9 @@ export function AnnotationCanvas({
                             return (
                                 <Group key={i}>
                                     <Rect
-                                        ref={(node) => (shapeRefs.current[i] = node)}
+                                        ref={(node) => {
+                                            shapeRefs.current[i] = node;
+                                        }}
                                         x={p1.x}
                                         y={p1.y}
                                         width={w}

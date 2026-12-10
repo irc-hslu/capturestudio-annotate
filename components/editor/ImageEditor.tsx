@@ -97,6 +97,7 @@ export function ImageEditor({
 
     useEffect(() => {
         let aborted = false;
+        let objUrl: string | null = null;
         setLoadingImg(true);
         setImgUrl(null);
         (async () => {
@@ -108,12 +109,14 @@ export function ImageEditor({
             }
             const blob = await r.blob();
             if (!aborted) {
-                setImgUrl(URL.createObjectURL(blob));
+                objUrl = URL.createObjectURL(blob);
+                setImgUrl(objUrl);
                 setLoadingImg(false);
             }
         })();
         return () => {
             aborted = true;
+            if (objUrl) URL.revokeObjectURL(objUrl);
         };
     }, [sessionPath, cam.idx, t]);
 
@@ -127,7 +130,9 @@ export function ImageEditor({
                 setMaskDirty(false);
                 return;
             }
-            const url = `/api/mask/get?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${cam.idx}&stem=${currentStem}&v=${Date.now()}`;
+            // Session cams carry no per-frame stems, so the server resolves the frame from t.
+            const stemParam = cam.frames?.[t]?.stem ? `stem=${encodeURIComponent(currentStem)}` : `t=${t}`;
+            const url = `/api/mask/get?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${cam.idx}&${stemParam}&v=${Date.now()}`;
             const res = await fetch(url, {method: "GET"});
             if (!aborted) {
                 if (res.ok) {
@@ -145,7 +150,7 @@ export function ImageEditor({
             aborted = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sessionPath, cam.idx, currentStem]);
+    }, [sessionPath, cam.idx, cam.frames, t, currentStem]);
 
     const frameGlobalIdxs = useMemo(() => {
         const out: number[] = [];

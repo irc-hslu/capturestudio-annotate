@@ -17,7 +17,6 @@ import {Card} from "@/components/ui/card";
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import type {CamInfo} from "@/types/session";
 import {TimestampStrip} from "@/components/timeline/TimestampStrip";
-import {Slider} from "@/components/ui/slider";
 
 type SessionOpenResp = {
     cams: CamInfo[];
@@ -30,12 +29,13 @@ function clampInt(n: number, lo: number, hi: number) {
 
 export default function AnnotatePage() {
     const search = useSearchParams();
-    const initialSession = search.get("session") ?? process.env.NEXT_PUBLIC_SESSION_PATH ?? "";
+    // Fall back to the session already open in this tab, so navigating to /annotate without the query keeps it.
+    const initialSession =
+        search.get("session") || useSession.getState().sessionPath || process.env.NEXT_PUBLIC_SESSION_PATH || "";
 
     const [loading, setLoading] = useState(false);
     const [ready, setReady] = useState(false);
-    const [addDialogOpen, setAddDialogOpen] = useState(false);
-    const [pendingOffset, setPendingOffset] = useState(0);
+    const [pendingRemove, setPendingRemove] = useState<number | null>(null);
 
     const {
         sessionPath,
@@ -64,37 +64,46 @@ export default function AnnotatePage() {
         setLoading(true);
         const controller = new AbortController();
         (async () => {
-            const res = await fetch("/api/session", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({sessionPath: initialSession}),
-                signal: controller.signal,
-            });
-            const data: SessionOpenResp & { error?: string } = await res.json();
-            if (!res.ok) {
+            try {
+                const res = await fetch("/api/session", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({sessionPath: initialSession}),
+                    signal: controller.signal,
+                });
+                const data: SessionOpenResp & { error?: string } = await res.json();
+                if (!res.ok) {
+                    resetSession();
+                    setReady(false);
+                    toast.error(data?.error ?? "Failed to open session");
+                    setLoading(false);
+                    return;
+                }
+                const loadedCams = Array.isArray(data.cams) ? data.cams : [];
+                setSessionPath(initialSession);
+                setCams(loadedCams);
+                setTIndex(0);
+                setSelectedCamIdx(null);
+
+                // The timeline spans the longest camera; shorter cameras clamp to their last frame.
+                const camNumFrames = loadedCams.map((c: any) => Number(c?.numFrames ?? 0));
+                const inferredMaxFrames = camNumFrames.length ? Math.max(...camNumFrames) : 0;
+                setMaxFrames(Math.max(0, Number(data.maxFrames ?? inferredMaxFrames ?? 0)));
+
+                // Restore every time step that already has detections or masks on disk, plus t=0.
+                const annotated = loadedCams.flatMap((c: any) => (Array.isArray(c?.annotatedT) ? c.annotatedT : []));
+                setOffsets(Array.from(new Set<number>([0, ...annotated])).sort((a, b) => a - b));
+
+                setReady(true);
+                setLoading(false);
+                toast.success("Session loaded.");
+            } catch (e: any) {
+                if (controller.signal.aborted) return;
                 resetSession();
                 setReady(false);
-                toast.error(data?.error ?? "Failed to open session");
                 setLoading(false);
-                return;
+                toast.error(String(e?.message ?? e));
             }
-            setSessionPath(initialSession);
-            setCams(Array.isArray(data.cams) ? data.cams : []);
-            setTIndex(0);
-            setSelectedCamIdx(null);
-
-            const camNumFrames = (Array.isArray(data.cams) ? data.cams : [])
-                .map((c: any) => Number(c?.numFrames ?? 0))
-                .filter((n: number) => n > 0);
-            const inferredMaxFrames = camNumFrames.length ? Math.min(...camNumFrames) : 0;
-            setMaxFrames(Math.max(0, Number(data.maxFrames ?? inferredMaxFrames ?? 0)));
-
-            // reset time steps to [0] on session load
-            setOffsets([0]);
-
-            setReady(true);
-            setLoading(false);
-            toast.success("Session loaded.");
         })();
         return () => controller.abort();
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,22 +124,22 @@ export default function AnnotatePage() {
             }
             footer={
                 <div className="w-full px-4 py-3">
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="text-base font-semibold">Timeline</div>
+                    <TimestampStrip
+                        offsets={offsets}
+                        selectedOffset={tIndex}
+                        onSelect={(off) => {
+                            // Shorter cameras clamp to their last frame, as in the grid.
+                            const n = Number((currentCam as any)?.numFrames ?? 0);
+                            setTIndex(n > 0 ? clampInt(off, 0, n - 1) : off);
+                        }}
+                        onAdd={(off) => setOffsets(Array.from(new Set([...offsets, off])).sort((a, b) => a - b))}
+                        onRemove={(off) => {
+                            if (offsets.length > 1) setPendingRemove(off);
+                        }}
+                        maxOffset={Math.max(0, maxFrames - 1)}
+                    />
 
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setPendingOffset(Math.min(Math.max(0, offsets[offsets.length - 1] ?? 0), Math.max(0, maxFrames - 1)));
-                                setAddDialogOpen(true);
-                            }}
-                            disabled={maxFrames <= 0}
-                        >
-                            Add time step
-                        </Button>
-                    </div>
-
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-hidden overflow-y-auto max-h-[40vh]">
                         <CameraGrid
                             sessionPath={sessionPath}
                             cams={cams}
@@ -144,38 +153,26 @@ export default function AnnotatePage() {
                         />
                     </div>
 
-                    <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+                    <Dialog open={pendingRemove != null} onOpenChange={(o) => !o && setPendingRemove(null)}>
                         <DialogContent className="max-w-md">
                             <DialogHeader>
-                                <DialogTitle>Select time step</DialogTitle>
+                                <DialogTitle>Remove t={pendingRemove} from the timeline?</DialogTitle>
                             </DialogHeader>
-
-                            <div className="py-4">
-                                <div className="flex items-center justify-between mb-2 text-sm text-muted-foreground">
-                                    <span>0</span>
-                                    <span className="font-medium text-foreground">t={pendingOffset}</span>
-                                    <span>{Math.max(0, maxFrames - 1)}</span>
-                                </div>
-
-                                <Slider
-                                    min={0}
-                                    max={Math.max(0, maxFrames - 1)}
-                                    step={1}
-                                    value={[pendingOffset]}
-                                    onValueChange={(v) => setPendingOffset(Math.max(0, Math.floor(v[0] ?? 0)))}
-                                />
+                            <div className="py-2 text-sm text-muted-foreground">
+                                Only the time step is removed from the strip. Annotations at this time step stay on disk,
+                                and an annotated time step comes back when the session is reopened.
                             </div>
-
                             <DialogFooter>
+                                <Button variant="outline" onClick={() => setPendingRemove(null)}>
+                                    Cancel
+                                </Button>
                                 <Button
                                     onClick={() => {
-                                        const val = Math.max(0, Math.min(pendingOffset, Math.max(0, maxFrames - 1)));
-                                        const next = Array.from(new Set([...offsets, val])).sort((a, b) => a - b);
-                                        setOffsets(next);
-                                        setAddDialogOpen(false);
+                                        setOffsets(offsets.filter((o) => o !== pendingRemove));
+                                        setPendingRemove(null);
                                     }}
                                 >
-                                    Add
+                                    Remove
                                 </Button>
                             </DialogFooter>
                         </DialogContent>

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
+import { withFileLock, writeFileAtomic } from "@/lib/io/atomic";
+import { detectionsAtSteps, localOfStep, sessionTimeline } from "@/lib/fs/timeline";
 
 type Rotation = "NONE" | "90_CLOCKWISE" | "90_COUNTERCLOCKWISE" | "180";
 
@@ -47,44 +49,57 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "item.class_name is required" }, { status: 400 });
     }
 
-    const fp = detectionsPath(sessionPath, camIdx, stem);
-    await ensureDirForFile(fp);
-
-    let arr: any[] = [];
-    try {
-        const buf = await fs.readFile(fp, "utf-8");
-        arr = JSON.parse(buf);
-        if (!Array.isArray(arr)) arr = [];
-    } catch {
-        arr = [];
-    }
-
-    // Normalize rotation-suffixed keys and round to ints
-    const out: any = {
-        confidence: item.confidence ?? 1.0,
-        class_name: item.class_name,
-        class_id: item.class_id ?? 0,
-    };
-
-    if (typeof frameIdx === "number") out.frame_idx = Math.floor(frameIdx);
-
-    if (item.bbox && Array.isArray(item.bbox)) {
-        out[rotatedKey("bbox", rotation)] = roundXYXY(item.bbox);
-    }
-    if (item.points && Array.isArray(item.points)) {
-        out[rotatedKey("points", rotation)] = roundPoints(item.points);
-        if (Array.isArray(item.point_labels)) {
-            out.point_labels = item.point_labels.map((l: any) => Number(l) | 0);
+    // frameIdx is the synchronized time step; it is stored as the camera-local frame index.
+    let localIdx: number | undefined;
+    if (typeof frameIdx === "number") {
+        localIdx = localOfStep(await sessionTimeline(sessionPath), camIdx, frameIdx);
+        if (localIdx < 0) {
+            return NextResponse.json({ error: "This camera has no frame at this time step" }, { status: 409 });
         }
     }
 
-    if (index == null || index < 0 || index >= arr.length) {
-        arr.push(out);
-    } else {
-        // merge into existing (preserve other rotations)
-        arr[index] = { ...arr[index], ...out };
-    }
+    const fp = detectionsPath(sessionPath, camIdx, stem);
+    await ensureDirForFile(fp);
+    const arr = await withFileLock(fp, async () => {
+        let arr: any[] = [];
+        try {
+            const buf = await fs.readFile(fp, "utf-8");
+            arr = JSON.parse(buf);
+            if (!Array.isArray(arr)) arr = [];
+        } catch (e: any) {
+            // Only a missing file starts empty; an unreadable one must not be overwritten.
+            if (e?.code !== "ENOENT") throw e;
+            arr = [];
+        }
 
-    await fs.writeFile(fp, JSON.stringify(arr, null, 2), "utf-8");
-    return NextResponse.json({ detections: arr });
+        // Normalize rotation-suffixed keys and round to ints
+        const out: any = {
+            confidence: item.confidence ?? 1.0,
+            class_name: item.class_name,
+            class_id: item.class_id ?? 0,
+        };
+
+        if (localIdx != null) out.frame_idx = localIdx;
+
+        if (item.bbox && Array.isArray(item.bbox)) {
+            out[rotatedKey("bbox", rotation)] = roundXYXY(item.bbox);
+        }
+        if (item.points && Array.isArray(item.points)) {
+            out[rotatedKey("points", rotation)] = roundPoints(item.points);
+            if (Array.isArray(item.point_labels)) {
+                out.point_labels = item.point_labels.map((l: any) => Number(l) | 0);
+            }
+        }
+
+        if (index == null || index < 0 || index >= arr.length) {
+            arr.push(out);
+        } else {
+            // merge into existing (preserve other rotations)
+            arr[index] = { ...arr[index], ...out };
+        }
+
+        await writeFileAtomic(fp, JSON.stringify(arr, null, 2));
+        return arr;
+    });
+    return NextResponse.json({ detections: detectionsAtSteps(await sessionTimeline(sessionPath), camIdx, arr) });
 }

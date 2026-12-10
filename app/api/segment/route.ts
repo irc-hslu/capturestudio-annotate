@@ -2,6 +2,9 @@ import {NextRequest, NextResponse} from "next/server";
 import path from "path";
 import {promises as fs} from "fs";
 import sharp from "sharp";
+import {withFileLock, writeFileAtomic} from "@/lib/io/atomic";
+import {listJpgsSorted} from "@/lib/fs/session";
+import {localOfStep, sessionTimeline, stemAt} from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -14,11 +17,6 @@ const BACKEND_URL =
 
 function pad2(n: number) {
     return String(n).padStart(2, "0");
-}
-
-async function listJpgsSorted(dir: string) {
-    const files = await fs.readdir(dir);
-    return files.filter((f) => f.toLowerCase().endsWith(".jpg")).sort((a, b) => a.localeCompare(b));
 }
 
 function rotatedKey(base: "bbox" | "points", rotation: Rotation) {
@@ -65,10 +63,12 @@ export async function POST(req: NextRequest) {
         const jpgs = await listJpgsSorted(colorDir);
         if (!jpgs.length) return NextResponse.json({error: "No images"}, {status: 404});
 
-        const idx = Math.min(Math.max(0, parseInt(String(t), 10)), Math.max(0, jpgs.length - 1));
-        const filename = jpgs[idx];
-        const stem = filename.replace(/\.[^.]+$/, "");
-        const image_path = path.join(colorDir, filename);
+        // t is a synchronized time step; stored detections carry the camera-local frame index.
+        const tl = await sessionTimeline(sessionPath);
+        const stem = stemAt(tl, parseInt(camIdx, 10), parseInt(String(t), 10));
+        if (stem == null) return NextResponse.json({error: "No frame at this time step"}, {status: 404});
+        const idx = localOfStep(tl, parseInt(camIdx, 10), parseInt(String(t), 10));
+        const image_path = path.join(colorDir, `${stem}.jpg`);
 
         const firstStem = jpgs[0].replace(/\.[^.]+$/, "");
         const detectionsPath = path.join(sessionPath, "orbbec", `cam${cam}`, "mask", `detections-${firstStem}.json`);
@@ -116,14 +116,15 @@ export async function POST(req: NextRequest) {
                 point_labels: labelsOut.length ? labelsOut : undefined,
             }),
         });
-        const pyJson = await pyRes.json();
+        const pyJson = await pyRes.json().catch(() => null);
 
         if (!pyRes.ok) {
-            return NextResponse.json({error: pyJson?.error ?? "Backend error"}, {status: 500});
+            const status = pyRes.status >= 500 ? 502 : pyRes.status;
+            return NextResponse.json({error: (typeof pyJson?.detail === "string" ? pyJson.detail : pyJson?.error) ?? `Backend error (${pyRes.status})`}, {status});
         }
         const b64 = pyJson?.mask_png_base64;
         if (!b64) {
-            return NextResponse.json({error: "No mask from backend"}, {status: 200});
+            return NextResponse.json({error: "No mask from backend"}, {status: 502});
         }
 
         const maskDir = path.join(sessionPath, "orbbec", `cam${cam}`, "mask");
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest) {
         const pngBuf = Buffer.from(b64, "base64");
         const jpegBuf = await sharp(pngBuf).jpeg({quality: 90}).toBuffer();
         const maskPath = path.join(maskDir, `${stem}.jpg`);
-        await fs.writeFile(maskPath, jpegBuf);
+        await withFileLock(maskPath, () => writeFileAtomic(maskPath, jpegBuf));
 
         const maskUrl = `/api/mask/get?sessionPath=${encodeURIComponent(sessionPath)}&camIdx=${camIdx}&stem=${stem}&v=${Date.now()}`;
 

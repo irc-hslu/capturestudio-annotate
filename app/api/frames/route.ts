@@ -1,17 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import path from "path";
-import { promises as fs } from "fs";
+import { sessionTimeline } from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
-
-async function listJpgsSorted(dir: string) {
-    try {
-        const files = await fs.readdir(dir);
-        return files.filter(f => f.toLowerCase().endsWith(".jpg")).sort((a, b) => a.localeCompare(b));
-    } catch {
-        return [];
-    }
-}
 
 export async function GET(req: NextRequest) {
     try {
@@ -23,13 +13,9 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: "sessionPath and camIdx are required" }, { status: 400 });
         }
 
-        const colorDir = path.join(sessionPath, "orbbec", `cam${String(parseInt(camIdx, 10)).padStart(2, "0")}`, "color");
-        const jpgs = await listJpgsSorted(colorDir);
-        const frames = jpgs.map((filename, i) => ({
-            t: i,
-            filename,
-            stem: filename.replace(/\.[^.]+$/, ""),
-        }));
+        // One entry per synchronized time step at which this camera has a frame.
+        const stems = (await sessionTimeline(sessionPath)).cams.get(parseInt(camIdx, 10))?.stems ?? [];
+        const frames = stems.flatMap((stem, t) => (stem == null ? [] : [{ t, filename: `${stem}.jpg`, stem }]));
 
         return NextResponse.json({ frames });
     } catch (e: any) {

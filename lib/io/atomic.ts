@@ -38,3 +38,20 @@ export async function writeFileAtomic(targetPath: string, data: string | Buffer)
         // best effort
     }
 }
+const fileLocks = new Map<string, Promise<unknown>>();
+
+/**
+ * Run `fn` exclusively for `key` (usually a file path) within this server process,
+ * so concurrent read-modify-write requests on the same file do not lose updates.
+ */
+export async function withFileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = fileLocks.get(key) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(fn);
+    const tail = run.catch(() => undefined);
+    fileLocks.set(key, tail);
+    try {
+        return await run;
+    } finally {
+        if (fileLocks.get(key) === tail) fileLocks.delete(key);
+    }
+}
