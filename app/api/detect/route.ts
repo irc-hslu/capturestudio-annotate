@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
-import { promises as fs } from 'fs';
+import { sessionTimeline, stemAt } from '@/lib/fs/timeline';
 
 export const runtime = 'nodejs';
 
@@ -22,16 +22,13 @@ export async function POST(req: NextRequest) {
 
     const cam = String(parseInt(camIdx, 10)).padStart(2, '0');
     const colorDir = path.join(sessionPath, 'orbbec', `cam${cam}`, 'color');
-    const files = (await fs.readdir(colorDir))
-        .filter((f) => f.toLowerCase().endsWith('.jpg'))
-        .sort((a, b) => a.localeCompare(b));
+    const stem = stemAt(await sessionTimeline(sessionPath), parseInt(camIdx, 10), parseInt(String(t), 10));
 
-    if (!files.length) {
+    if (stem == null) {
         return NextResponse.json({ width: 0, height: 0, detections: [] });
     }
 
-    const idx = Math.min(Math.max(0, parseInt(String(t), 10)), files.length - 1);
-    const imgPath = path.join(colorDir, files[idx]);
+    const imgPath = path.join(colorDir, `${stem}.jpg`);
 
     const resp = await fetch(`${BACKEND_URL}/detect`, {
         method: 'POST',

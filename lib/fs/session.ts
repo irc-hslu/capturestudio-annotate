@@ -28,18 +28,40 @@ export async function enumerateCams(sessionPath: string): Promise<number[]> {
     return camIdxs;
 }
 
-/** List color JPG frames for a camera, sorted by filename, returning [t, filename, stem]. */
-export async function listCamFrames(sessionPath: string, camIdx: number): Promise<CamFrame[]> {
-    const dir = colorDirPath(sessionPath, camIdx);
-    let files: string[] = [];
+// Shared through globalThis so that every route bundle sees the same cache in dev mode too.
+const listingCache: Map<string, { mtimeMs: number; files: string[] }> =
+    ((globalThis as any).__annotatorJpgListings ??= new Map());
+
+/**
+ * JPG file names of a folder, sorted by name, or [] when the folder is missing.
+ *
+ * Listings are kept in memory and reused until the folder's mtime changes (a file added, removed or
+ * renamed), so callers get the same array back while the folder is untouched and must not mutate it.
+ */
+export async function listJpgsSorted(dir: string): Promise<string[]> {
+    let mtimeMs: number;
     try {
-        files = await fs.readdir(dir);
+        mtimeMs = (await fs.stat(dir)).mtimeMs;
     } catch {
         return [];
     }
-    const jpgs = files
-        .filter((f) => f.toLowerCase().endsWith(".jpg"))
-        .sort((a, b) => a.localeCompare(b));
+    const hit = listingCache.get(dir);
+    if (hit && hit.mtimeMs === mtimeMs) return hit.files;
+    let files: string[];
+    try {
+        files = (await fs.readdir(dir))
+            .filter((f) => f.toLowerCase().endsWith(".jpg"))
+            .sort((a, b) => a.localeCompare(b));
+    } catch {
+        return [];
+    }
+    listingCache.set(dir, { mtimeMs, files });
+    return files;
+}
+
+/** List color JPG frames for a camera, sorted by filename, returning [t, filename, stem] with t the position in the list. */
+export async function listCamFrames(sessionPath: string, camIdx: number): Promise<CamFrame[]> {
+    const jpgs = await listJpgsSorted(colorDirPath(sessionPath, camIdx));
 
     return jpgs.map((filename, t) => {
         const stem = filename.replace(/\.[^.]+$/, "");

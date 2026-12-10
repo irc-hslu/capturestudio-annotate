@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
 import { withFileLock, writeFileAtomic } from "@/lib/io/atomic";
+import { detectionsAtSteps, sessionTimeline } from "@/lib/fs/timeline";
 
 function detectionsPath(sessionPath: string, camIdx: number, stem: string) {
     const cam = String(camIdx).padStart(2, "0");
@@ -46,5 +47,5 @@ export async function POST(req: NextRequest) {
         await writeFileAtomic(fp, JSON.stringify(arr, null, 2));
         return arr;
     });
-    return NextResponse.json({ detections: arr });
+    return NextResponse.json({ detections: detectionsAtSteps(await sessionTimeline(sessionPath), camIdx, arr) });
 }

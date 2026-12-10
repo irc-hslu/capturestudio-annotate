@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { promises as fs } from "fs";
+import { sessionTimeline, stemAt } from "@/lib/fs/timeline";
 
 export const runtime = "nodejs";
 
@@ -16,19 +17,8 @@ export async function GET(req: NextRequest) {
     }
 
     const cam = String(camIdx).padStart(2, "0");
-    const colorDir = path.join(sessionPath, "orbbec", `cam${cam}`, "color");
-    let jpgs: string[] = [];
-    try {
-        jpgs = (await fs.readdir(colorDir))
-            .filter((f) => f.toLowerCase().endsWith(".jpg"))
-            .sort((a, b) => a.localeCompare(b));
-    } catch {
-        return NextResponse.json({ url: null }, { status: 200 });
-    }
-    if (!jpgs.length) return NextResponse.json({ url: null }, { status: 200 });
-
-    const idx = Math.min(Math.max(0, t), jpgs.length - 1);
-    const stem = jpgs[idx].replace(/\.[^.]+$/, "");
+    const stem = stemAt(await sessionTimeline(sessionPath), camIdx, t);
+    if (stem == null) return NextResponse.json({ url: null }, { status: 200 });
 
     const maskPath = path.join(sessionPath, "orbbec", `cam${cam}`, "mask", `${stem}.jpg`);
     try {
